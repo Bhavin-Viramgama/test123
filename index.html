@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Drive File Manager</title>
+  <style>
+    :root {
+      --bg-color: #0d1117;
+      --card-bg: #161b22;
+      --text-color: #e6edf3;
+      --accent: #2f81f7;
+      --hover-bg: #21262d;
+      --border-color: #30363d;
+      --overlay-bg: rgba(0, 0, 0, 0.95);
+      --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background-color: var(--bg-color); color: var(--text-color); font-family: var(--font-stack); padding: 2rem; }
+    
+    /* Layout */
+    .app-container { max-width: 1200px; margin: 0 auto; }
+    
+    /* Breadcrumbs Navigation */
+    .breadcrumbs {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: var(--card-bg); padding: 1rem 1.5rem; border-radius: 8px;
+      border: 1px solid var(--border-color); margin-bottom: 2rem; font-size: 1.1rem;
+    }
+    .breadcrumb-item { cursor: pointer; color: var(--accent); font-weight: 500; transition: color 0.2s; }
+    .breadcrumb-item:hover { text-decoration: underline; }
+    .breadcrumb-separator { color: #8b949e; user-select: none; }
+    .breadcrumb-current { color: var(--text-color); font-weight: 600; cursor: default; }
+
+    /* Grid System */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.5rem; }
+    .status-msg { text-align: center; padding: 3rem; font-size: 1.1rem; color: #8b949e; width: 100%; grid-column: 1 / -1; }
+
+    /* Cards */
+    .item-card {
+      background-color: var(--card-bg); border-radius: 8px; overflow: hidden; cursor: pointer;
+      border: 1px solid var(--border-color); transition: transform 0.2s, border-color 0.2s, background-color 0.2s;
+      display: flex; flex-direction: column;
+    }
+    .item-card:hover { transform: translateY(-4px); border-color: var(--accent); background-color: var(--hover-bg); }
+    
+    /* Folder Styling */
+    .folder-card { flex-direction: row; align-items: center; padding: 1rem; }
+    .folder-card .icon { font-size: 2rem; margin-right: 15px; }
+    .folder-card .info { flex: 1; overflow: hidden; }
+    .folder-card .info p { margin: 0; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    
+    /* Media Styling */
+    .media-thumb { width: 100%; height: 160px; position: relative; background: #000; }
+    .media-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .media-info { padding: 0.8rem 1rem; border-top: 1px solid var(--border-color); }
+    .media-info p { margin: 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .video-icon {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.6); border-radius: 50%; width: 40px; height: 40px;
+      display: flex; align-items: center; justify-content: center; color: white;
+      padding-left: 4px; z-index: 10; font-size: 1.2rem;
+    }
+
+    /* Lightbox */
+    #lightbox { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: var(--overlay-bg); display: flex; justify-content: center; align-items: center; z-index: 1000; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+    #lightbox.active { opacity: 1; pointer-events: auto; }
+    .lightbox-content { position: relative; width: 90%; height: 85vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    #media-container { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; }
+    #media-container img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+    #media-container iframe { width: 80%; height: 100%; border: none; border-radius: 8px; background: black; }
+    #lightbox-caption { margin-top: 1rem; font-size: 1.1rem; color: #fff; text-align: center; }
+    
+    /* Lightbox Controls */
+    .close-btn { position: absolute; top: -40px; right: 0; background: none; border: none; color: #fff; font-size: 2.5rem; cursor: pointer; z-index: 1010; }
+    .nav-touch { position: absolute; top: 0; height: 100%; width: 15%; display: flex; align-items: center; justify-content: center; opacity: 0; cursor: pointer; border: none; background: none; color: white; z-index: 1005; }
+    @media (hover: hover) { .lightbox-content:hover .nav-touch { opacity: 1; } }
+    .nav-left { left: -10%; } .nav-right { right: -10%; }
+    .nav-arrow { background: rgba(255,255,255,0.2); border-radius: 50%; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+    body.no-scroll { overflow: hidden; }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+    <!-- Breadcrumb Navigation -->
+    <div class="breadcrumbs" id="breadcrumbs">
+      <!-- Injected via JS -->
+    </div>
+
+    <!-- Main File/Folder Grid -->
+    <div class="grid" id="grid">
+      <div class="status-msg">Loading Drive files...</div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Lightbox -->
+  <div id="lightbox">
+    <div class="lightbox-content">
+      <button class="close-btn" id="close-btn">&times;</button>
+      <button class="nav-touch nav-left" id="prev-btn"><span class="nav-arrow">&#10094;</span></button>
+      <div id="media-container"></div>
+      <button class="nav-touch nav-right" id="next-btn"><span class="nav-arrow">&#10095;</span></button>
+      <p id="lightbox-caption"></p>
+    </div>
+  </div>
+
+<script>
+    /* --- CONFIGURATION --- */
+    const API_KEY = 'INJECT_API_KEY_HERE';
+    const ROOT_FOLDER_ID = 'INJECT_FOLDER_ID_HERE';
+
+    /* --- STATE --- */
+    let pathHistory = [{ id: ROOT_FOLDER_ID, name: 'Home' }]; 
+    let currentFolderMedia = []; 
+    let currentLightboxIndex = -1;
+
+    const grid = document.getElementById('grid');
+    const breadcrumbsContainer = document.getElementById('breadcrumbs');
+    const lightbox = document.getElementById('lightbox');
+    const mediaContainer = document.getElementById('media-container');
+
+    /* --- CORE FILE MANAGER LOGIC --- */
+
+    async function openFolder(folderId, folderName = null) {
+      grid.innerHTML = '<div class="status-msg">Loading contents...</div>';
+      
+      if (folderName) {
+        pathHistory.push({ id: folderId, name: folderName });
+      }
+      renderBreadcrumbs();
+
+      let allFiles = [];
+      let pageToken = '';
+      
+      try {
+        // Loop to fetch all pages of files
+        do {
+          const q = `'${folderId}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType contains 'image/' or mimeType contains 'video/')`;
+          
+          // Added pageSize=1000 and requested nextPageToken in the fields
+          let url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=nextPageToken,files(id,name,mimeType,thumbnailLink)&orderBy=folder,name&pageSize=1000&key=${API_KEY}`;
+          
+          if (pageToken) {
+            url += `&pageToken=${pageToken}`;
+          }
+
+          const response = await fetch(url);
+          const data = await response.json();
+
+          if (data.files) {
+            allFiles = allFiles.concat(data.files); // Merge new page with existing files
+          }
+          
+          pageToken = data.nextPageToken; // If there are more, this triggers the loop again
+        } while (pageToken);
+
+        if (allFiles.length === 0) {
+          grid.innerHTML = '<div class="status-msg">This folder is empty.</div>';
+          currentFolderMedia = [];
+          return;
+        }
+
+        renderGrid(allFiles);
+      } catch (error) {
+        console.error(error);
+        grid.innerHTML = '<div class="status-msg" style="color: #ff7b72;">Failed to load folder. Check API key permissions.</div>';
+      }
+    }
+
+    function renderGrid(files) {
+      grid.innerHTML = '';
+      currentFolderMedia = []; 
+
+      files.forEach(file => {
+        const safeName = file.name.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        
+        if (file.mimeType === 'application/vnd.google-apps.folder') {
+          grid.innerHTML += `
+            <div class="item-card folder-card" onclick="openFolder('${file.id}', '${safeName}')">
+              <div class="icon">&#128193;</div>
+              <div class="info"><p title="${safeName}">${file.name}</p></div>
+            </div>
+          `;
+        } else {
+          const isVideo = file.mimeType.includes('video');
+          const mediaIndex = currentFolderMedia.length; 
+          
+          let thumbUrl = file.thumbnailLink || ''; 
+          if (thumbUrl && thumbUrl.includes('=s220')) thumbUrl = thumbUrl.replace('=s220', '=s400');
+          else if (!thumbUrl && !isVideo) thumbUrl = `https://lh3.googleusercontent.com/d/${file.id}=w400-h400-pq`;
+
+          grid.innerHTML += `
+            <div class="item-card media-card" onclick="openLightbox(${mediaIndex})">
+              <div class="media-thumb">
+                ${isVideo ? '<div class="video-icon">&#9658;</div>' : ''}
+                <img src="${thumbUrl}" alt="${safeName}" loading="lazy" />
+              </div>
+              <div class="media-info"><p title="${safeName}">${file.name}</p></div>
+            </div>
+          `;
+          
+          currentFolderMedia.push(file);
+        }
+      });
+    }
+
+    /* --- BREADCRUMB NAVIGATION --- */
+
+    function renderBreadcrumbs() {
+      breadcrumbsContainer.innerHTML = '';
+      pathHistory.forEach((crumb, index) => {
+        const isLast = index === pathHistory.length - 1;
+        
+        if (isLast) {
+          breadcrumbsContainer.innerHTML += `<span class="breadcrumb-current">${crumb.name}</span>`;
+        } else {
+          breadcrumbsContainer.innerHTML += `
+            <span class="breadcrumb-item" onclick="jumpToBreadcrumb(${index})">${crumb.name}</span>
+            <span class="breadcrumb-separator">/</span>
+          `;
+        }
+      });
+    }
+
+    function jumpToBreadcrumb(index) {
+      pathHistory = pathHistory.slice(0, index + 1);
+      const targetFolder = pathHistory[pathHistory.length - 1];
+      openFolder(targetFolder.id, null);
+    }
+
+    /* --- LIGHTBOX (FULLSCREEN VIEWER) LOGIC --- */
+
+    function openLightbox(index) {
+      if (index < 0 || index >= currentFolderMedia.length) return;
+      currentLightboxIndex = index;
+      
+      const file = currentFolderMedia[currentLightboxIndex];
+      const isVideo = file.mimeType.includes('video');
+      
+      mediaContainer.innerHTML = ''; 
+      if (isVideo) {
+        mediaContainer.innerHTML = `<iframe src="https://drive.google.com/file/d/${file.id}/preview" allow="autoplay" allowfullscreen></iframe>`;
+      } else {
+        mediaContainer.innerHTML = `<img src="https://lh3.googleusercontent.com/d/${file.id}" alt="image">`;
+      }
+
+      document.getElementById('lightbox-caption').textContent = file.name;
+      lightbox.classList.add('active');
+      document.body.classList.add('no-scroll');
+      document.addEventListener('keydown', handleKeyPress);
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('active');
+      document.body.classList.remove('no-scroll');
+      mediaContainer.innerHTML = ''; 
+      currentLightboxIndex = -1;
+      document.removeEventListener('keydown', handleKeyPress);
+    }
+
+    function navigateGallery(direction) {
+      if (currentLightboxIndex === -1) return;
+      let nextIndex = currentLightboxIndex + direction;
+      if (nextIndex < 0) nextIndex = currentFolderMedia.length - 1;
+      if (nextIndex >= currentFolderMedia.length) nextIndex = 0;
+      openLightbox(nextIndex);
+    }
+
+    document.getElementById('close-btn').addEventListener('click', closeLightbox);
+    lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox || e.target.classList.contains('lightbox-content')) closeLightbox();
+    });
+    document.getElementById('prev-btn').addEventListener('click', (e) => { e.stopPropagation(); navigateGallery(-1); });
+    document.getElementById('next-btn').addEventListener('click', (e) => { e.stopPropagation(); navigateGallery(1); });
+
+    function handleKeyPress(e) {
+      if (!lightbox.classList.contains('active')) return;
+      if (e.key === 'ArrowRight' || e.key === 'd') navigateGallery(1);
+      if (e.key === 'ArrowLeft' || e.key === 'a') navigateGallery(-1);
+      if (e.key === 'Escape') closeLightbox();
+    }
+
+    // Touch Swipes
+    let touchStartX = 0; let touchEndX = 0;
+    mediaContainer.addEventListener('touchstart', (e) => { touchStartX = e.changedTouches[0].screenX; }, {passive: true});
+    mediaContainer.addEventListener('touchend', (e) => {
+        touchEndX = e.changedTouches[0].screenX;
+        const threshold = 50;
+        if (touchEndX < touchStartX - threshold) navigateGallery(1);
+        if (touchEndX > touchStartX + threshold) navigateGallery(-1);
+    }, {passive: true});
+
+    // Initialize
+    openFolder(ROOT_FOLDER_ID, null);
+
+  </script>
+</body>
+</html>
